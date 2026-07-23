@@ -62,11 +62,13 @@ docker compose --profile cpu up --build bg-remove-cpu
 
 ### `POST /v1/remove-background`
 
-Multipart form upload.
+Multipart form. Provide the image as **either** a file upload **or** a URL
+(exactly one — both or neither → `422`).
 
 | Field | Type | Default | Notes |
 |-------|------|---------|-------|
-| `image` | file | — | JPEG / PNG / WebP |
+| `image` | file | — | JPEG / PNG / WebP (upload) |
+| `image_url` | string | — | http(s) URL to fetch instead of uploading |
 | `background` | enum | `transparent` | `transparent` \| `white` \| `black` |
 | `output_format` | enum | `png` | `png` \| `webp` (both lossless, alpha-capable) |
 
@@ -75,11 +77,21 @@ Returns the cutout as an image (synchronous). Metadata is in response headers
 `X-Request-ID`).
 
 ```bash
+# From a local file
 curl -X POST localhost:8000/v1/remove-background \
   -F "image=@photo.jpg" \
   -F "background=transparent" \
   -o cutout.png
+
+# From a URL
+curl -X POST localhost:8000/v1/remove-background \
+  -F "image_url=https://example.com/photo.jpg" \
+  -o cutout.png
 ```
+
+> **URL fetching is SSRF-guarded:** only http(s), and private / loopback /
+> link-local / cloud-metadata addresses are blocked by default. Toggle with
+> `BGR_ALLOW_URL_INPUT` and `BGR_BLOCK_PRIVATE_NETWORK`.
 
 Error responses are JSON: `{"error": "...", "code": "..."}` with appropriate
 status codes (`413` too large, `415` unsupported type, `422` invalid/oversized
@@ -87,8 +99,9 @@ image, `503` backend loading, `504` inference timeout).
 
 ### `POST /v1/jobs` — async (submit-and-poll)
 
-Same fields as above, but returns immediately with a job id (HTTP `202`) instead
-of blocking. Use for bursty / large workloads. Then poll and fetch:
+Same fields as above (`image` **or** `image_url`), but returns immediately with a
+job id (HTTP `202`) instead of blocking. Use for bursty / large workloads. Then
+poll and fetch:
 
 - `GET /v1/jobs/{job_id}` → `{status: queued|processing|done|error, ...}`
 - `GET /v1/jobs/{job_id}/result` → the cutout image (`409` if not finished yet)
@@ -124,6 +137,8 @@ Key ones:
 | `BGR_DEVICE` | `auto` | `auto` \| `cpu` \| `cuda` (BiRefNet) |
 | `BGR_MAX_UPLOAD_BYTES` | `15728640` | Reject larger uploads (413) |
 | `BGR_MAX_MEGAPIXELS` | `40` | Decode-bomb guard (422) |
+| `BGR_ALLOW_URL_INPUT` | `true` | Accept `image_url` input |
+| `BGR_BLOCK_PRIVATE_NETWORK` | `true` | SSRF guard: block private/loopback fetch targets |
 | `BGR_MAX_CONCURRENT_INFERENCES` | `2` | Bounds the inference thread pool |
 | `BGR_INFERENCE_TIMEOUT_SECONDS` | `60` | Per-request inference timeout (504) |
 | `BGR_CACHE_ENABLED` / `BGR_CACHE_MAX_ENTRIES` | `true` / `256` | Content-hash result cache |
