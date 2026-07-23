@@ -1,0 +1,8 @@
+# Production SOTA backend (BiRefNet, MIT). Enable with BGR_BACKEND=birefnet.
+# For GPU, install the CUDA build of torch per https://pytorch.org.
+torch>=2.2
+torchvision>=0.17
+transformers>=4.39
+einops>=0.7
+timm>=0.9
+kornia>=0.7

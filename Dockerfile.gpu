@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+# GPU image running the BiRefNet SOTA backend over HTTP. Used by docker-compose
+# for local GPU inference; runs on any CUDA host. (The plain `Dockerfile` is the
+# CPU image.)  Requires an NVIDIA GPU + nvidia-container-toolkit on the host.
+#
+# Base ships torch + torchvision built against CUDA, so we only add the rest.
+FROM pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    BGR_BACKEND=birefnet \
+    BGR_DEVICE=cuda \
+    BGR_LOG_JSON=true \
+    BGR_ENVIRONMENT=prod \
+    # Keep HF weights on a mounted volume to survive restarts / warm cold starts.
+    HF_HOME=/weights/huggingface
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# torch/torchvision already present in the base image; install the rest.
+COPY requirements.txt requirements-birefnet.txt ./
+RUN pip install -r requirements.txt \
+    && pip install transformers>=4.39 einops>=0.7 timm>=0.9 kornia>=0.7
+
+COPY app ./app
+
+# Optional: bake the weights into the image for fast, network-independent cold
+# starts (larger image). Otherwise they download on first request into HF_HOME.
+# RUN python -c "from transformers import AutoModelForImageSegmentation as M; \
+#     M.from_pretrained('ZhengPeng7/BiRefNet', trust_remote_code=True)"
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,0 +1,4 @@
+# CPU-friendly MIT backend. Install with the core requirements to enable
+# BGR_BACKEND=rembg.  Downloads ONNX weights on first use.
+rembg>=2.0.50
+onnxruntime>=1.17

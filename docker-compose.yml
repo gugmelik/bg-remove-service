@@ -1,0 +1,56 @@
+# Default `docker compose up` runs the SOTA BiRefNet backend on GPU.
+# Requires an NVIDIA GPU + the nvidia-container-toolkit on the host.
+#
+# No GPU?  Use the CPU fallback profile instead:
+#     docker compose --profile cpu up bg-remove-cpu
+#
+# (Only one service should bind :8000 at a time — they are alternatives.)
+
+services:
+  # --- Production SOTA: BiRefNet on GPU (default) ---
+  bg-remove:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    image: bg-remove-service:gpu
+    ports:
+      - "8000:8000"
+    environment:
+      BGR_BACKEND: birefnet
+      BGR_DEVICE: cuda
+      BGR_BIREFNET_MODEL_ID: ZhengPeng7/BiRefNet
+      BGR_LOG_JSON: "true"
+      BGR_ENVIRONMENT: prod
+    # Persist HuggingFace weights (~1 GB) so they download only once.
+    volumes:
+      - hf-cache:/weights/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # --- Opt-in CPU fallback: rembg (MIT), no GPU required ---
+  # Enable with:  docker compose --profile cpu up bg-remove-cpu
+  bg-remove-cpu:
+    profiles: ["cpu"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: bg-remove-service:cpu
+    ports:
+      - "8000:8000"
+    environment:
+      BGR_BACKEND: rembg
+      BGR_LOG_JSON: "true"
+      BGR_ENVIRONMENT: prod
+    volumes:
+      - u2net-cache:/home/appuser/.u2net
+    restart: unless-stopped
+
+volumes:
+  hf-cache:
+  u2net-cache:
